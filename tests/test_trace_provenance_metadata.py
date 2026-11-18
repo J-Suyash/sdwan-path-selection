@@ -167,3 +167,85 @@ def test_real_sources_seeded_arrays_unchanged(source, cap, fb):
             else:
                 assert old[k] == new[k]
         assert r_old.bit_generator.state == r_new.bit_generator.state
+
+
+def _hand_df(tz):
+    t0 = pd.Timestamp("2024-03-01 00:00:00", tz=tz)
+    S = pd.Timedelta
+    rows = [
+        # (offset_s, site, dl, rtt, loss, outage)
+        (4, "b", 500.0, np.nan, np.nan, False),   # above cap 200 -> clipped down
+        (0, "a", 10.0, 33.0, 0.1, False),         # below floor 40 -> clipped up; rtt/loss observed
+        (1, "a", np.nan, np.nan, np.nan, False),  # row exists, dl NaN -> missing_to_floor
+        (1.4, "b", 90.0, np.nan, np.nan, False),  # same second as previous: first row (NaN dl) wins
+        (2, "a", 90.0, np.nan, np.nan, True),     # outage dominates observed dl
+        (3, "a", 100.0, np.nan, np.nan, False),   # in range
+    ]
+    df = pd.DataFrame(
+        [dict(utc=t0 + S(seconds=o), site=s, dl_mbps=np.float32(d), rtt_ms=np.float32(r),
+              loss_frac=np.float32(l), outage=ou) for o, s, d, r, l, ou in rows]
+    )
+    return df  # deliberately unsorted
+
+
+@pytest.mark.parametrize("tz", ["UTC", None])
+def test_hand_checked_ordering_dedup_nan_outage(tz):
+    df = _hand_df(tz)
+    steps = 6  # window [00:00:00, 00:00:06): short source -> start at t_min
+    s = build_series(df, steps, np.random.default_rng(0), 77.0, 200.0)
+    O = CAPACITY_ORIGIN
+    assert s["synthetic_window"] is False
+    # second 5 has no row at all
+    assert list(s["capacity_origin"]) == [
+        O["observed_clipped_up_to_floor"], O["missing_to_floor"], O["outage_zero"],
+        O["observed_in_range"], O["observed_clipped_down_to_cap"], O["missing_to_floor"],
+    ]
+    assert list(s["observed_dl"]) == [True, False, True, True, True, False]
+    assert list(s["capacity"]) == [40.0, 40.0, 0.0, 100.0, 200.0, 40.0]
+    assert list(s["site"]) == ["a", "a", "a", "a", "b", None]
+    assert list(s["observed_rtt"]) == [True, False, False, False, False, False]
+    # old behaviour preserved: rtt held at the single observation / fallback logic
+    assert list(s["rtt_ms"]) == [33.0] * 6
+    ref = _reference_build_series(df, steps, np.random.default_rng(0), 77.0, 200.0)
+    np.testing.assert_array_equal(ref["capacity"], s["capacity"])
+
+
+def _hand_df(tz):
+    t0 = pd.Timestamp("2024-03-01 00:00:00", tz=tz)
+    S = pd.Timedelta
+    rows = [
+        # (offset_s, site, dl, rtt, loss, outage)
+        (4, "b", 500.0, np.nan, np.nan, False),   # above cap 200 -> clipped down
+        (0, "a", 10.0, 33.0, 0.1, False),         # below floor 40 -> clipped up; rtt/loss observed
+        (1, "a", np.nan, np.nan, np.nan, False),  # row exists, dl NaN -> missing_to_floor
+        (1.4, "b", 90.0, np.nan, np.nan, False),  # same second as previous: first row (NaN dl) wins
+        (2, "a", 90.0, np.nan, np.nan, True),     # outage dominates observed dl
+        (3, "a", 100.0, np.nan, np.nan, False),   # in range
+    ]
+    df = pd.DataFrame(
+        [dict(utc=t0 + S(seconds=o), site=s, dl_mbps=np.float32(d), rtt_ms=np.float32(r),
+              loss_frac=np.float32(l), outage=ou) for o, s, d, r, l, ou in rows]
+    )
+    return df  # deliberately unsorted
+
+
+@pytest.mark.parametrize("tz", ["UTC", None])
+def test_hand_checked_ordering_dedup_nan_outage(tz):
+    df = _hand_df(tz)
+    steps = 6  # window [00:00:00, 00:00:06): short source -> start at t_min
+    s = build_series(df, steps, np.random.default_rng(0), 77.0, 200.0)
+    O = CAPACITY_ORIGIN
+    assert s["synthetic_window"] is False
+    # second 5 has no row at all
+    assert list(s["capacity_origin"]) == [
+        O["observed_clipped_up_to_floor"], O["missing_to_floor"], O["outage_zero"],
+        O["observed_in_range"], O["observed_clipped_down_to_cap"], O["missing_to_floor"],
+    ]
+    assert list(s["observed_dl"]) == [True, False, True, True, True, False]
+    assert list(s["capacity"]) == [40.0, 40.0, 0.0, 100.0, 200.0, 40.0]
+    assert list(s["site"]) == ["a", "a", "a", "a", "b", None]
+    assert list(s["observed_rtt"]) == [True, False, False, False, False, False]
+    # old behaviour preserved: rtt held at the single observation / fallback logic
+    assert list(s["rtt_ms"]) == [33.0] * 6
+    ref = _reference_build_series(df, steps, np.random.default_rng(0), 77.0, 200.0)
+    np.testing.assert_array_equal(ref["capacity"], s["capacity"])
