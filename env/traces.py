@@ -7,6 +7,30 @@ import numpy as np
 import pandas as pd
 
 
+# Mutually exclusive per-second origin of `capacity` (provenance metadata only;
+# it does not change any value). Outage dominates; "missing_to_floor" means no
+# throughput observation that second (capacity held at the 0.2*cap floor), which
+# is different from an observed value that was clipped.
+CAPACITY_ORIGIN = {
+    "observed_in_range": 0,
+    "observed_clipped_up_to_floor": 1,
+    "observed_clipped_down_to_cap": 2,
+    "missing_to_floor": 3,
+    "outage_zero": 4,
+    "synthetic_window": 5,
+}
+
+
+def provenance_shares(series: dict) -> dict[str, float]:
+    """Per-window shares of each capacity origin and observed-mask coverage."""
+    origin = series["capacity_origin"]
+    n = max(len(origin), 1)
+    out = {f"share_{k}": float((origin == v).sum()) / n for k, v in CAPACITY_ORIGIN.items()}
+    for k in ("observed_dl", "observed_rtt", "observed_loss"):
+        out[f"share_{k}"] = float(series[k].sum()) / n
+    return out
+
+
 def load_source_df(data_root: str, source: str) -> pd.DataFrame:
     path = Path(data_root) / f"{source}.parquet"
     return pd.read_parquet(path)
@@ -58,20 +82,44 @@ def build_series(
         s = window.set_index(idx)[col]
         return s[~s.index.duplicated()].reindex(grid)
 
-    rtt = _fill_nan(reindex("rtt_ms").to_numpy(), fallback_rtt_ms)
-    loss = _fill_nan(reindex("loss_frac").to_numpy(), 0.0)
-    dl = np.nan_to_num(reindex("dl_mbps").to_numpy(), nan=0.0)
+    rtt_raw = reindex("rtt_ms").to_numpy()
+    loss_raw = reindex("loss_frac").to_numpy()
+    dl_raw = reindex("dl_mbps").to_numpy()
+    rtt = _fill_nan(rtt_raw, fallback_rtt_ms)
+    loss = _fill_nan(loss_raw, 0.0)
+    dl = np.nan_to_num(dl_raw, nan=0.0)
     outage = reindex("outage").fillna(False).to_numpy(dtype=bool)
 
-    capacity = np.minimum(np.maximum(dl, cap_mbps * 0.2), cap_mbps)
+    floor = cap_mbps * 0.2
+    capacity = np.minimum(np.maximum(dl, floor), cap_mbps)
     capacity[outage] = 0.0
-    return {
+
+    # Provenance only: read-only views of the same arrays; no RNG use and no
+    # change to the values above.
+    observed_dl = ~np.isnan(dl_raw.astype(float))
+    origin = np.full(steps, CAPACITY_ORIGIN["missing_to_floor"], dtype=np.int8)
+    origin[observed_dl] = CAPACITY_ORIGIN["observed_in_range"]
+    origin[observed_dl & (dl_raw < floor)] = CAPACITY_ORIGIN["observed_clipped_up_to_floor"]
+    origin[observed_dl & (dl_raw > cap_mbps)] = CAPACITY_ORIGIN["observed_clipped_down_to_cap"]
+    origin[outage] = CAPACITY_ORIGIN["outage_zero"]
+    out = {
         "rtt_ms": rtt,
         "loss": np.clip(loss, 0, 1),
         "capacity": capacity,
         "up": ~outage,
         "window_start": str(grid[0]) if len(grid) else None,
+        "synthetic_window": False,
+        "observed_dl": observed_dl,
+        "observed_rtt": ~np.isnan(rtt_raw.astype(float)),
+        "observed_loss": ~np.isnan(loss_raw.astype(float)),
+        "capacity_origin": origin,
     }
+    if "site" in window.columns:
+        # Raw per-second label from the source's own `site` column (what the
+        # label means is source-specific); None where no row exists.
+        site = reindex("site").to_numpy(dtype=object)
+        out["site"] = np.where(pd.isna(site), None, site)
+    return out
 
 
 def synthetic_series(
@@ -91,4 +139,11 @@ def synthetic_series(
         "capacity": capacity,
         "up": np.ones(steps, dtype=bool),
         "window_start": None,
+        "synthetic_window": True,
+        "observed_dl": np.zeros(steps, dtype=bool),
+        "observed_rtt": np.zeros(steps, dtype=bool),
+        "observed_loss": np.zeros(steps, dtype=bool),
+        "capacity_origin": np.full(
+            steps, CAPACITY_ORIGIN["synthetic_window"], dtype=np.int8
+        ),
     }
