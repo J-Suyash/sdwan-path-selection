@@ -10,6 +10,9 @@ CSV columns: ts_epoch_ms, label, kind, seq, rtt_ms, bps
   kind=iperf : one row per throughput test; rtt_ms empty. The column is
                named bps for legacy reasons but holds Mbps. Empty means
                the test failed or was cut off.
+  kind=iperf_int : only with --iperf-intervals; one row per 1 s report,
+               seq = interval index, bps column = Mbps, ts = test start
+               + interval end (client clock)
   kind=meta  : notes (start parameters, iperf direction, stop reason)
 
 Direction: by default iperf3 runs client to server, so the legacy result
@@ -62,10 +65,11 @@ class Writer:
                     ["ts_epoch_ms", "label", "kind", "seq", "rtt_ms", "bps"]
                 )
 
-    def row(self, label: str, kind: str, seq: str = "", rtt: str = "", bps: str = "") -> None:
+    def row(self, label: str, kind: str, seq: str = "", rtt: str = "", bps: str = "",
+            ts_ms: int | None = None) -> None:
         with self.lock, open(self.path, "a", newline="") as f:
             csv.writer(f).writerow(
-                [int(time.time() * 1000), label, kind, seq, rtt, bps]
+                [int(time.time() * 1000) if ts_ms is None else ts_ms, label, kind, seq, rtt, bps]
             )
             f.flush()
 
@@ -81,6 +85,8 @@ def build_iperf_cmd(iperf: str, args: argparse.Namespace) -> list[str]:
         cmd += ["-R"]
     if args.interface:
         cmd += ["--bind-dev", args.interface]
+    if args.iperf_intervals:
+        cmd += ["-i", "1"]
     cmd += ["-J"]
     return cmd
 
@@ -88,6 +94,7 @@ def build_iperf_cmd(iperf: str, args: argparse.Namespace) -> list[str]:
 def run_iperf_once(writer: Writer, args: argparse.Namespace, iperf: str) -> tuple[bool, int]:
     """Run one test. Returns (ok, bytes_received). Failures write an empty row."""
     try:
+        t_start_ms = int(time.time() * 1000)
         proc = subprocess.run(
             build_iperf_cmd(iperf, args),
             capture_output=True,
@@ -99,6 +106,15 @@ def run_iperf_once(writer: Writer, args: argparse.Namespace, iperf: str) -> tupl
             return False, 0
         data = json.loads(proc.stdout)
         recv = data["end"]["sum_received"]
+        if args.iperf_intervals:
+            # One row per 1 s report: seq = interval index, ts = test start + interval end.
+            for i, iv in enumerate(data.get("intervals", [])):
+                s_ = iv["sum"]
+                writer.row(
+                    args.label, "iperf_int", seq=str(i),
+                    bps=f"{s_['bits_per_second'] / 1e6:.3f}",
+                    ts_ms=t_start_ms + int(float(s_["end"]) * 1000),
+                )
         writer.row(args.label, "iperf", bps=f"{recv['bits_per_second'] / 1e6:.3f}")
         return True, int(recv.get("bytes", 0))
     except Exception:
@@ -166,6 +182,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="measure DOWNLOAD (iperf3 -R). Default is upload (legacy).",
     )
+    ap.add_argument(
+        "--iperf-intervals",
+        action="store_true",
+        help="also write one kind=iperf_int row per 1 s iperf3 report (Mbps, timestamped)",
+    )
     ap.add_argument("--iperf-bytes", type=int, default=None,
                     help="per-test bytes (iperf3 -n); replaces -t as stop rule")
     ap.add_argument("--max-runtime-s", type=int, default=None)
@@ -206,7 +227,8 @@ def run(args: argparse.Namespace) -> None:
                 f"interval={args.iperf_interval} interface={args.interface} "
                 f"max_runtime_s={args.max_runtime_s} max_iperf_runs={args.max_iperf_runs} "
                 f"max_total_iperf_mb={args.max_total_iperf_mb} "
-                f"max_iperf_failures={args.max_iperf_failures}"
+                f"max_iperf_failures={args.max_iperf_failures} "
+                f"iperf_intervals={args.iperf_intervals}"
             ),
         )
         threading.Thread(target=iperf_loop, args=(writer, args, iperf, stop), daemon=True).start()

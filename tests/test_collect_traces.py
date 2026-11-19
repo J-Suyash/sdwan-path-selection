@@ -190,3 +190,33 @@ def test_run_default_direction_is_labelled_upload(tmp_path, monkeypatch):
     a = _args(tmp_path)
     ct.run(a)
     assert "direction=upload(legacy)" in " ".join(r["bps"] for r in _rows(a.out) if r["kind"] == "meta")
+
+
+def _fake_run_intervals():
+    ivs = [{"sum": {"end": float(i + 1), "bits_per_second": (50 + i) * 1e6}} for i in range(3)]
+
+    def run(cmd, **kw):
+        out = json.dumps({"intervals": ivs, "end": {"sum_received": {"bits_per_second": 51e6, "bytes": 99}}})
+        return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
+    return run
+
+
+def test_intervals_off_by_default_no_extra_rows(tmp_path, monkeypatch):
+    monkeypatch.setattr(ct.subprocess, "run", _fake_run_intervals())
+    a = _args(tmp_path)
+    assert "-i" not in ct.build_iperf_cmd("iperf3", a)
+    ct.run_iperf_once(ct.Writer(a.out), a, "iperf3")
+    assert {r["kind"] for r in _rows(a.out)} == {"iperf"}
+
+
+def test_intervals_rows_timestamped_and_ordered(tmp_path, monkeypatch):
+    monkeypatch.setattr(ct.subprocess, "run", _fake_run_intervals())
+    monkeypatch.setattr(ct.time, "time", lambda: 1000.0)
+    a = _args(tmp_path, "--iperf-intervals", "--iperf-reverse")
+    cmd = ct.build_iperf_cmd("iperf3", a)
+    assert cmd[cmd.index("-i") + 1] == "1"
+    ct.run_iperf_once(ct.Writer(a.out), a, "iperf3")
+    rows = [r for r in _rows(a.out) if r["kind"] == "iperf_int"]
+    assert [(r["seq"], r["bps"], r["ts_epoch_ms"]) for r in rows] == [
+        ("0", "50.000", "1001000"), ("1", "51.000", "1002000"), ("2", "52.000", "1003000")]
+    assert _rows(a.out)[-1]["kind"] == "iperf"
