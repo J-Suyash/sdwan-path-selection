@@ -128,7 +128,7 @@ def test_origin_masks_are_exclusive_and_consistent():
     assert (cp[o == CAPACITY_ORIGIN["missing_to_floor"]] == cap * 0.2).all()
     assert (cp[o == CAPACITY_ORIGIN["observed_clipped_up_to_floor"]] == cap * 0.2).all()
     assert (cp[o == CAPACITY_ORIGIN["observed_clipped_down_to_cap"]] == cap).all()
-    assert (s["observed_dl"] == (o <= CAPACITY_ORIGIN["observed_clipped_down_to_cap"])).all() or (o == CAPACITY_ORIGIN["outage_zero"]).any()
+    assert ((s["observed_dl"] & s["up"]) == (o <= CAPACITY_ORIGIN["observed_clipped_down_to_cap"])).all()
     # floor share = missing-to-floor + clipped-up (outage and missing are not merged)
     at_floor = (cp == cap * 0.2).sum()
     parts = ((o == CAPACITY_ORIGIN["missing_to_floor"]) | (o == CAPACITY_ORIGIN["observed_clipped_up_to_floor"])).sum()
@@ -210,42 +210,41 @@ def test_hand_checked_ordering_dedup_nan_outage(tz):
     np.testing.assert_array_equal(ref["capacity"], s["capacity"])
 
 
-def _hand_df(tz):
-    t0 = pd.Timestamp("2024-03-01 00:00:00", tz=tz)
-    S = pd.Timedelta
-    rows = [
-        # (offset_s, site, dl, rtt, loss, outage)
-        (4, "b", 500.0, np.nan, np.nan, False),   # above cap 200 -> clipped down
-        (0, "a", 10.0, 33.0, 0.1, False),         # below floor 40 -> clipped up; rtt/loss observed
-        (1, "a", np.nan, np.nan, np.nan, False),  # row exists, dl NaN -> missing_to_floor
-        (1.4, "b", 90.0, np.nan, np.nan, False),  # same second as previous: first row (NaN dl) wins
-        (2, "a", 90.0, np.nan, np.nan, True),     # outage dominates observed dl
-        (3, "a", 100.0, np.nan, np.nan, False),   # in range
+def test_exact_boundaries_and_outage_with_clipping():
+    t0 = pd.Timestamp("2024-03-01", tz="UTC")
+    rows = [  # dl, outage
+        (40.0, False),    # == floor (0.2*200): in range, not clipped
+        (200.0, False),   # == cap: in range, not clipped
+        (39.999, False),  # just below floor: clipped up
+        (200.001, False), # just above cap: clipped down
+        (500.0, True),    # outage + above cap: outage dominates
+        (1.0, True),      # outage + below floor: outage dominates
     ]
-    df = pd.DataFrame(
-        [dict(utc=t0 + S(seconds=o), site=s, dl_mbps=np.float32(d), rtt_ms=np.float32(r),
-              loss_frac=np.float32(l), outage=ou) for o, s, d, r, l, ou in rows]
-    )
-    return df  # deliberately unsorted
-
-
-@pytest.mark.parametrize("tz", ["UTC", None])
-def test_hand_checked_ordering_dedup_nan_outage(tz):
-    df = _hand_df(tz)
-    steps = 6  # window [00:00:00, 00:00:06): short source -> start at t_min
-    s = build_series(df, steps, np.random.default_rng(0), 77.0, 200.0)
+    df = pd.DataFrame([dict(utc=t0 + pd.Timedelta(seconds=i), site="a", dl_mbps=np.float64(d),
+                            rtt_ms=np.nan, loss_frac=np.nan, outage=o) for i, (d, o) in enumerate(rows)])
+    s = build_series(df, 6, np.random.default_rng(0), 50.0, 200.0)
     O = CAPACITY_ORIGIN
-    assert s["synthetic_window"] is False
-    # second 5 has no row at all
     assert list(s["capacity_origin"]) == [
-        O["observed_clipped_up_to_floor"], O["missing_to_floor"], O["outage_zero"],
-        O["observed_in_range"], O["observed_clipped_down_to_cap"], O["missing_to_floor"],
+        O["observed_in_range"], O["observed_in_range"], O["observed_clipped_up_to_floor"],
+        O["observed_clipped_down_to_cap"], O["outage_zero"], O["outage_zero"],
     ]
-    assert list(s["observed_dl"]) == [True, False, True, True, True, False]
-    assert list(s["capacity"]) == [40.0, 40.0, 0.0, 100.0, 200.0, 40.0]
-    assert list(s["site"]) == ["a", "a", "a", "a", "b", None]
-    assert list(s["observed_rtt"]) == [True, False, False, False, False, False]
-    # old behaviour preserved: rtt held at the single observation / fallback logic
-    assert list(s["rtt_ms"]) == [33.0] * 6
-    ref = _reference_build_series(df, steps, np.random.default_rng(0), 77.0, 200.0)
-    np.testing.assert_array_equal(ref["capacity"], s["capacity"])
+
+
+@pytest.mark.skipif(not (PROCESSED / "wetlinks.parquet").exists(), reason="processed data absent")
+@pytest.mark.parametrize("source,cap,fb", [("lumos5g", 300.0, 40.0), ("wetlinks", 200.0, 60.0)])
+def test_real_sources_origin_invariants(source, cap, fb):
+    """Definitional invariants of the new keys on real windows (no expected shares)."""
+    df = pd.read_parquet(PROCESSED / f"{source}.parquet")
+    O = CAPACITY_ORIGIN
+    for seed in range(10):
+        s = build_series(df, 3600, np.random.default_rng(seed), fb, cap)
+        o, c = s["capacity_origin"], s["capacity"]
+        if s["synthetic_window"]:
+            assert (o == O["synthetic_window"]).all()
+            continue
+        assert ((o == O["missing_to_floor"]) == (~s["observed_dl"] & s["up"])).all()
+        at_floor = (o == O["missing_to_floor"]) | (o == O["observed_clipped_up_to_floor"])
+        assert (c[at_floor] == cap * 0.2).all()
+        assert (c[o == O["outage_zero"]] == 0).all()
+        assert (c[o == O["observed_clipped_down_to_cap"]] == cap).all()
+        assert abs(sum(provenance_shares(s)[f"share_{k}"] for k in O) - 1.0) < 1e-9
