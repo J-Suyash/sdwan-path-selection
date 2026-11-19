@@ -46,6 +46,7 @@ class SDWanEnv(gymnasium.Env):
         self.series = {}
         self.trace_window_start = {}
         self.trace_provenance = {}
+        self.trace_run_id = {}
         for underlay in self.cfg.underlays:
             if self.cfg.constant_series is not None:
                 spec = self.cfg.constant_series[underlay]
@@ -58,6 +59,7 @@ class SDWanEnv(gymnasium.Env):
                 }
                 self.trace_provenance[underlay] = "constant-matched"
                 self.trace_window_start[underlay] = "constant-matched"
+                self.trace_run_id[underlay] = None
                 continue
             source = self.cfg.underlay_source[underlay]
             try:
@@ -71,6 +73,7 @@ class SDWanEnv(gymnasium.Env):
                 self.cfg.fallback_rtt_ms[underlay],
                 self.cfg.cap_mbps[underlay],
                 self.cfg.decision_interval_s,
+                run_bounded=self.cfg.run_bounded_windows,
             )
             window_start = self.series[underlay].get("window_start")
             provenance = "real" if window_start is not None else "synthetic"
@@ -88,6 +91,7 @@ class SDWanEnv(gymnasium.Env):
                 )
             self.trace_provenance[underlay] = provenance
             self.trace_window_start[underlay] = str(window_start or "synthetic")
+            self.trace_run_id[underlay] = self.series[underlay].get("run_id")
 
         self.history = {
             u: deque(maxlen=self.cfg.history_steps) for u in self.cfg.underlays

@@ -115,6 +115,11 @@ class SDWanConfig:
     # underlay whose real trace cannot be loaded or windowed, so a
     # validation run cannot silently execute on synthetic inputs.
     allow_synthetic_traces: bool = True
+    # When True, episode windows are drawn from inside a single measurement
+    # run (per underlay) whenever the source carries run identity, so an
+    # episode never stitches unrelated runs together. Default False keeps
+    # legacy window sampling unchanged.
+    run_bounded_windows: bool = False
     underlay_source: dict[str, str] = field(
         default_factory=lambda: {
             "bb": "collected",

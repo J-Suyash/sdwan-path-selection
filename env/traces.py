@@ -1,6 +1,8 @@
 """Trace loading for the emulator: turn processed Parquet files into
 per-second series for an episode (proposal Sections 10.1, 11.1)."""
 
+import hashlib
+import re
 from pathlib import Path
 
 import numpy as np
@@ -47,6 +49,34 @@ def _fill_nan(arr: np.ndarray, fallback: float) -> np.ndarray:
     return out
 
 
+def derive_run_ids(df: pd.DataFrame) -> pd.Series | None:
+    """Best-effort per-row run identity for provenance and run-level splits.
+
+    Uses an explicit ``run_id`` column when present; otherwise parses a
+    trailing ``/run_<id>`` marker from the ``meta`` column (the Lumos5G
+    loader writes ``<mobility>/run_<run_num>`` there). Returns None when
+    the source carries no run identity.
+    """
+    if "run_id" in df.columns:
+        return df["run_id"].astype(str)
+    if "meta" in df.columns:
+        extracted = df["meta"].astype(str).str.extract(r"/run_(\S+)\s*$")[0]
+        if extracted.notna().any():
+            return extracted
+    return None
+
+
+def run_split(run_id: str, salt: int = 20261120, train_frac: float = 0.8) -> str:
+    """Deterministic run-level train/held-out partition.
+
+    A pure function of (run_id, salt): reproducible, and independent of
+    episode order, labels and outcomes. Changing the salt or the run id
+    set is a new split version, not a silent reshuffle.
+    """
+    digest = hashlib.md5(f"{salt}:{run_id}".encode()).hexdigest()
+    return "train" if int(digest, 16) % 1_000_000 < train_frac * 1_000_000 else "heldout"
+
+
 def build_series(
     df: pd.DataFrame | None,
     steps: int,
@@ -54,13 +84,30 @@ def build_series(
     fallback_rtt_ms: float,
     cap_mbps: float,
     step_s: float = 1.0,
+    run_bounded: bool = False,
 ) -> dict[str, np.ndarray]:
-    """Sample a contiguous episode window; tile if the source is short."""
+    """Sample a contiguous episode window; tile if the source is short.
+
+    With ``run_bounded=True`` and a derivable run identity, the window is
+    drawn from inside a single randomly chosen run, so an episode never
+    stitches together unrelated measurement runs. Default False keeps the
+    legacy behaviour unchanged.
+    """
     if df is None:
         return synthetic_series(steps, rng, fallback_rtt_ms, cap_mbps)
     df = df.dropna(subset=["utc"]).sort_values("utc").reset_index(drop=True)
     if len(df) == 0:
         return synthetic_series(steps, rng, fallback_rtt_ms, cap_mbps)
+
+    run_id_used = None
+    if run_bounded:
+        run_ids = derive_run_ids(df)
+        if run_ids is not None:
+            run_ids = run_ids.reindex(df.index)
+            choices = sorted(run_ids.dropna().unique())
+            if choices:
+                run_id_used = str(choices[int(rng.integers(0, len(choices)))])
+                df = df[run_ids == run_id_used].reset_index(drop=True)
 
     t_min = df["utc"].min()
     t_max = df["utc"].max()
@@ -114,6 +161,7 @@ def build_series(
         "observed_loss": ~np.isnan(loss_raw.astype(float)),
         "capacity_origin": origin,
     }
+    out["run_id"] = run_id_used
     if "site" in window.columns:
         # Raw per-second label from the source's own `site` column (what the
         # label means is source-specific); None where no row exists.
@@ -146,4 +194,5 @@ def synthetic_series(
         "capacity_origin": np.full(
             steps, CAPACITY_ORIGIN["synthetic_window"], dtype=np.int8
         ),
+        "run_id": None,
     }
