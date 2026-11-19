@@ -20,7 +20,11 @@ is UPLOAD. Pass --iperf-reverse to measure DOWNLOAD (server sends, client
 receives). The start meta row records the direction and every limit.
 
 Finite-run controls (all off by default, so legacy behaviour is kept):
-  --max-runtime-s        stop the whole collector after this many seconds
+  --max-runtime-s        wall-clock deadline for the WHOLE collector (ping, iperf3 and
+                         the schedule). At the deadline both child process groups
+                         are killed. No new test starts unless it can finish before it.
+                         Ping keeps running after the last test until the deadline
+                         (rest/tail phase). SIGTERM/SIGINT/SIGHUP also kill both groups.
   --max-iperf-runs       stop after this many throughput tests
   --max-total-iperf-mb   stop starting new tests once this many MB moved
   --iperf-bytes          per-test byte target (iperf3 -n, replaces -t as
@@ -39,6 +43,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -74,6 +79,68 @@ class Writer:
             f.flush()
 
 
+class ChildRegistry:
+    """Live child processes (each in its own process group) so that every exit path can kill them."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.procs: list = []
+
+    def add(self, p) -> None:
+        with self.lock:
+            self.procs.append(p)
+
+    def discard(self, p) -> None:
+        with self.lock:
+            if p in self.procs:
+                self.procs.remove(p)
+
+    def snapshot(self) -> list:
+        with self.lock:
+            return list(self.procs)
+
+
+CHILDREN = ChildRegistry()
+
+
+def _killpg(proc, sig) -> None:
+    try:
+        os.killpg(proc.pid, sig)
+    except OSError:
+        pass
+
+
+def kill_group(proc, grace: float = 2.0) -> None:
+    """SIGTERM the child's process group, wait, then SIGKILL the group. No-op if already reaped."""
+    if proc.poll() is None:
+        _killpg(proc, signal.SIGTERM)
+        try:
+            proc.wait(timeout=grace)
+        except subprocess.TimeoutExpired:
+            pass
+        _killpg(proc, signal.SIGKILL)  # sweep anything that outlived the group leader
+        try:
+            proc.wait(timeout=grace)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+def _run_child(cmd: list[str], timeout: float) -> subprocess.CompletedProcess:
+    """Run cmd in its own process group; on timeout kill the whole group and re-raise."""
+    p = subprocess.Popen(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True
+    )
+    CHILDREN.add(p)
+    try:
+        out, err = p.communicate(timeout=timeout)
+    except BaseException:
+        kill_group(p)
+        raise
+    finally:
+        CHILDREN.discard(p)
+    return subprocess.CompletedProcess(cmd, p.returncode, stdout=out, stderr=err)
+
+
 def build_iperf_cmd(iperf: str, args: argparse.Namespace) -> list[str]:
     target = args.iperf_target or args.target
     cmd = [iperf, "-c", target]
@@ -91,15 +158,18 @@ def build_iperf_cmd(iperf: str, args: argparse.Namespace) -> list[str]:
     return cmd
 
 
-def run_iperf_once(writer: Writer, args: argparse.Namespace, iperf: str) -> tuple[bool, int]:
-    """Run one test. Returns (ok, bytes_received). Failures write an empty row."""
+def run_iperf_once(
+    writer: Writer, args: argparse.Namespace, iperf: str, timeout_s: float | None = None
+) -> tuple[bool, int]:
+    """Run one test. Returns (ok, bytes_received). Failures write an empty row.
+
+    timeout_s is the hard kill for the whole process group (default duration + 30 s).
+    """
     try:
         t_start_ms = int(time.time() * 1000)
-        proc = subprocess.run(
+        proc = _run_child(
             build_iperf_cmd(iperf, args),
-            capture_output=True,
-            text=True,
-            timeout=args.iperf_duration + 30,
+            timeout=args.iperf_duration + 30 if timeout_s is None else timeout_s,
         )
         if proc.returncode != 0:
             writer.row(args.label, "iperf", bps="")
@@ -127,17 +197,34 @@ def iperf_loop(
     args: argparse.Namespace,
     iperf: str,
     stop: threading.Event | None = None,
+    deadline: float | None = None,
+    sleep=None,
+    now=None,
 ) -> None:
+    """Throughput schedule. deadline is an absolute time on the `now` clock (default monotonic)."""
     stop = stop or threading.Event()
-    time.sleep(min(args.iperf_interval, 300))
+    sleep = sleep or stop.wait
+    now = now or time.monotonic
+    sleep(min(args.iperf_interval, 300))
     runs = 0
     failures = 0
     total_bytes = 0
     while not stop.is_set():
-        ok, nbytes = run_iperf_once(writer, args, iperf)
+        timeout_s = None
+        if deadline is not None:
+            remaining = deadline - now()
+            if remaining < args.iperf_duration + 1:
+                writer.row(args.label, "meta",
+                           bps=f"iperf stop: deadline remaining_s={max(remaining, 0):.0f} runs={runs}")
+                stop.set()
+                return
+            timeout_s = min(args.iperf_duration + 30, remaining)
+        ok, nbytes = run_iperf_once(writer, args, iperf, timeout_s=timeout_s)
+        if stop.is_set():
+            return  # shut down mid-test: the row written above is the cut-off test
         runs += 1
         total_bytes += nbytes
-        failures = 0 if ok else failures + 1
+        failures = 0 if ok else failures + 1  # CONSECUTIVE failures; a success resets it
         reason = None
         if args.max_iperf_runs and runs >= args.max_iperf_runs:
             reason = f"max_iperf_runs={args.max_iperf_runs}"
@@ -149,9 +236,10 @@ def iperf_loop(
             writer.row(args.label, "meta", bps=f"iperf stop: {reason} runs={runs}")
             stop.set()
             return
-        # A failed test must not retry immediately (the legacy loop did).
-        wait = max(args.iperf_interval - args.iperf_duration, FAILURE_BACKOFF_S)
-        time.sleep(wait)
+        wait = max(args.iperf_interval - args.iperf_duration, 1)
+        if not ok:
+            wait = max(wait, FAILURE_BACKOFF_S)  # a failed test must not retry immediately
+        sleep(wait)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -214,7 +302,38 @@ def run(args: argparse.Namespace) -> None:
 
     writer = Writer(args.out)
     writer.row(args.label, "meta", bps=f"start target={args.target} ping_interval={args.ping_interval}")
-    stop = threading.Event()
+    shutdown = threading.Event()   # whole collector must stop (signal or wall-clock deadline)
+    iperf_stop = threading.Event()  # throughput schedule finished or stopped
+    reasons: list[str] = []
+
+    def request_shutdown(why: str) -> None:
+        # Safe from a signal handler or timer thread: set flags, SIGTERM child groups, no waiting.
+        if not reasons:
+            reasons.append(why)
+        shutdown.set()
+        iperf_stop.set()
+        for p in CHILDREN.snapshot():
+            _killpg(p, signal.SIGTERM)
+
+    deadline = None
+    timer = None
+    if args.max_runtime_s:
+        deadline = time.monotonic() + args.max_runtime_s
+        timer = threading.Timer(
+            args.max_runtime_s, request_shutdown,
+            args=(f"wall-clock deadline max_runtime_s={args.max_runtime_s}",),
+        )
+        timer.daemon = True
+        timer.start()
+
+    old_handlers = {}
+    if threading.current_thread() is threading.main_thread():
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            old_handlers[sig] = signal.signal(
+                sig, lambda n, f: request_shutdown(f"signal {signal.Signals(n).name}")
+            )
+
+    iperf_thread = None
     if iperf and not args.no_iperf:
         direction = "download(-R)" if args.iperf_reverse else "upload(legacy)"
         writer.row(args.label, "meta", bps=f"iperf3={iperf}")
@@ -231,33 +350,56 @@ def run(args: argparse.Namespace) -> None:
                 f"iperf_intervals={args.iperf_intervals}"
             ),
         )
-        threading.Thread(target=iperf_loop, args=(writer, args, iperf, stop), daemon=True).start()
+        iperf_thread = threading.Thread(
+            target=iperf_loop, args=(writer, args, iperf, iperf_stop, deadline), daemon=True
+        )
+        iperf_thread.start()
     else:
         writer.row(args.label, "meta", bps="iperf3 missing; ping only")
 
-    proc = subprocess.Popen(
-        build_ping_cmd(ping, args),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        text=True,
-        bufsize=1,
-    )
-    assert proc.stdout is not None
-    for line in proc.stdout:
-        match = PING_RE.search(line)
-        if match:
-            writer.row(
-                args.label,
-                "ping",
-                seq=match.group("seq"),
-                rtt=match.group("rtt"),
-            )
-        if stop.is_set() and args.max_runtime_s is None and not args.no_iperf and (
-            args.max_iperf_runs or args.max_total_iperf_mb or args.max_iperf_failures
-        ):
-            proc.terminate()
-            break
-    writer.row(args.label, "meta", bps="collector end")
+    proc = None
+    try:
+        proc = subprocess.Popen(
+            build_ping_cmd(ping, args),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            bufsize=1,
+            start_new_session=True,
+        )
+        CHILDREN.add(proc)
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            match = PING_RE.search(line)
+            if match:
+                writer.row(
+                    args.label,
+                    "ping",
+                    seq=match.group("seq"),
+                    rtt=match.group("rtt"),
+                )
+            if shutdown.is_set():
+                break
+            if iperf_stop.is_set() and args.max_runtime_s is None and not args.no_iperf and (
+                args.max_iperf_runs or args.max_total_iperf_mb or args.max_iperf_failures
+            ):
+                break
+    finally:
+        # Every exit path: stop the schedule, kill both child process groups, then close the log.
+        if timer is not None:
+            timer.cancel()
+        shutdown.set()
+        iperf_stop.set()
+        for p in CHILDREN.snapshot():
+            kill_group(p)
+            CHILDREN.discard(p)
+        if iperf_thread is not None and iperf_thread.is_alive():
+            iperf_thread.join(timeout=10)
+        for sig, h in old_handlers.items():
+            signal.signal(sig, h)
+        if reasons:
+            writer.row(args.label, "meta", bps=f"collector stop: {reasons[0]}")
+        writer.row(args.label, "meta", bps="collector end")
 
 
 def main() -> None:
