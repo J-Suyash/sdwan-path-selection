@@ -202,6 +202,24 @@ def resolve_link(strategy, link_order, state, telemetry_path,
     return None
 
 
+def read_counters(links):
+    """Per-interface cumulative byte counters (grounded wire totals).
+
+    Deltas over a session include ALL traffic on the interface during the
+    window (e.g. the user's default-route traffic on a shared interface),
+    so they are an upper bound for session wire usage, not an isolated
+    measurement of it."""
+    out = {}
+    for label, dev in links.items():
+        try:
+            rx = int(open(f"/sys/class/net/{dev}/statistics/rx_bytes").read())
+            tx = int(open(f"/sys/class/net/{dev}/statistics/tx_bytes").read())
+            out[label] = {"rx_bytes": rx, "tx_bytes": tx}
+        except (OSError, ValueError):
+            out[label] = None
+    return out
+
+
 def check_link_up(dev):
     """Read-only preflight: the interface has an IPv4 address."""
     out = subprocess.run(
@@ -213,7 +231,7 @@ def check_link_up(dev):
 
 def run_session(args, transport, clock=time.monotonic, sleep=time.sleep,
                 now_ms=lambda: int(time.time() * 1000),
-                preflight=check_link_up):
+                preflight=check_link_up, counter_reader=read_counters):
     links = {}
     for pair in args.links.split(","):
         label, dev = pair.split("=", 1)
@@ -272,6 +290,7 @@ def run_session(args, transport, clock=time.monotonic, sleep=time.sleep,
             _write_session(args.out + ".session.json", session)
             return session
 
+    counters_start = counter_reader(links)
     deadline = clock() + args.max_runtime_s
     ledger = 0
     attempted = 0
@@ -317,10 +336,27 @@ def run_session(args, transport, clock=time.monotonic, sleep=time.sleep,
             if i < len(schedule) - 1:
                 sleep(args.inter_flow_gap_s)
 
+    counters_end = counter_reader(links)
+    wire = {}
+    for label in links:
+        s, e = counters_start.get(label), counters_end.get(label)
+        if s and e:
+            wire[label] = {
+                "rx_bytes": e["rx_bytes"] - s["rx_bytes"],
+                "tx_bytes": e["tx_bytes"] - s["tx_bytes"],
+                "note": "all interface traffic in window, not isolated "
+                        "to session flows; upper bound for session usage",
+            }
+        else:
+            wire[label] = None
     session.update({
         "stop_reason": stop_reason,
         "flows_attempted": attempted,
         "ledger_bytes": ledger,
+        "ledger_note": "HTTP payload bytes received by session flows; "
+                       "wire total incl. overhead/retransmits is "
+                       "wire_bytes, not the ledger",
+        "wire_bytes": wire,
         "counts": counts,
     })
     _write_session(args.out + ".session.json", session)

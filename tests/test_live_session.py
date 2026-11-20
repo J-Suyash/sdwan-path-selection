@@ -284,3 +284,22 @@ def test_lowest_rtt_reads_multiple_telemetry_files(tmp_path):
     )
     got = ls.lowest_rtt_label(f"{t1},{t2}", ["bb", "five_g"], 60.0, 3000)
     assert got == "five_g"
+
+
+def test_wire_counters_recorded_as_upper_bound(tmp_path):
+    args = make_args(tmp_path)
+    t = FakeTransport([ok()] * 4)
+    sess = run(args, t, counter_reader=lambda links: {
+        label: {"rx_bytes": 1000, "tx_bytes": 500} for label in links})
+    wire = sess["wire_bytes"]
+    assert wire["bb"]["rx_bytes"] == 0 and wire["bb"]["tx_bytes"] == 0
+    assert "not isolated" in wire["bb"]["note"]
+    assert "wire total" in sess["ledger_note"]
+
+
+def test_wire_counters_none_when_unreadable(tmp_path):
+    args = make_args(tmp_path)
+    t = FakeTransport([ok()] * 4)
+    sess = run(args, t, counter_reader=lambda links: {
+        label: None for label in links})
+    assert sess["wire_bytes"] == {"bb": None, "five_g": None}
