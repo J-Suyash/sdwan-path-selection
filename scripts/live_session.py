@@ -205,7 +205,7 @@ def resolve_link(strategy, link_order, state, telemetry_path,
 def check_link_up(dev):
     """Read-only preflight: the interface has an IPv4 address."""
     out = subprocess.run(
-        ["ip", "-4", "-brief", "addr", "show", "dev", dev],
+        ["ip", "-4", "addr", "show", "dev", dev],
         capture_output=True, text=True, timeout=10,
     )
     return "inet " in out.stdout
