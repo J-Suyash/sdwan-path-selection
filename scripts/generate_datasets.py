@@ -321,6 +321,15 @@ def main() -> None:
         "--regime", choices=["low", "normal", "peak", "stress"], default=None
     )
     ap.add_argument(
+        "--underlays",
+        nargs="+",
+        default=None,
+        metavar="U",
+        help="underlay subset for this scenario (default: config's "
+        "three-link set); e.g. --underlays bb five_g for the "
+        "broadband+5G core scenario",
+    )
+    ap.add_argument(
         "--finalize",
         action="store_true",
         help="Export final datasets. Refuses unless cross-engine "
@@ -346,10 +355,13 @@ def main() -> None:
         for i in range(total_episodes):
             policy = policies[i % len(policies)]
             episode_seed = args.seed + i
-            env = SDWanEnv(
-                SDWanConfig(primary_profile=args.profile, workload_regime=args.regime),
-                seed=episode_seed,
-            )
+            cfg_kwargs = {
+                "primary_profile": args.profile,
+                "workload_regime": args.regime,
+            }
+            if args.underlays:
+                cfg_kwargs["underlays"] = tuple(args.underlays)
+            env = SDWanEnv(SDWanConfig(**cfg_kwargs), seed=episode_seed)
             row = run_episode(env, policy, dataset, i, out_dir, episode_seed)
             manifest.append(row)
             print(

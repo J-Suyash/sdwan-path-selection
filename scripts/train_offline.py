@@ -35,10 +35,22 @@ def main() -> None:
     ap.add_argument("--eval-episodes", type=int, default=5)
     ap.add_argument("--eval-seed", type=int, default=0)
     ap.add_argument("--device", default="cpu")
+    ap.add_argument(
+        "--underlays",
+        nargs="+",
+        default=None,
+        metavar="U",
+        help="underlay subset for the evaluation env (default: config's "
+        "three-link set); must match the dataset's scenario",
+    )
     ap.add_argument("--out", default="analysis/offline_results.csv")
     args = ap.parse_args()
 
-    cfg = SDWanConfig()
+    cfg = (
+        SDWanConfig(underlays=tuple(args.underlays))
+        if args.underlays
+        else SDWanConfig()
+    )
     dataset = build_mdp_dataset(args.dataset)
     print(f"dataset {args.dataset}: {dataset.transition_count} transitions")
 
