@@ -286,7 +286,7 @@ def test_lowest_rtt_reads_multiple_telemetry_files(tmp_path):
     assert got == "five_g"
 
 
-def test_wire_counters_recorded_as_upper_bound(tmp_path):
+def test_wire_counters_recorded_with_interface_semantics(tmp_path):
     args = make_args(tmp_path)
     t = FakeTransport([ok()] * 4)
     sess = run(args, t, counter_reader=lambda links: {
@@ -294,7 +294,8 @@ def test_wire_counters_recorded_as_upper_bound(tmp_path):
     wire = sess["wire_bytes"]
     assert wire["bb"]["rx_bytes"] == 0 and wire["bb"]["tx_bytes"] == 0
     assert "not isolated" in wire["bb"]["note"]
-    assert "wire total" in sess["ledger_note"]
+    assert "not a literal total wire bound" in sess["ledger_note"]
+    assert "may miss lower-layer overhead" in wire["bb"]["note"]
 
 
 def test_wire_counters_none_when_unreadable(tmp_path):

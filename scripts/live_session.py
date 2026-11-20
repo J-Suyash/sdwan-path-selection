@@ -203,12 +203,13 @@ def resolve_link(strategy, link_order, state, telemetry_path,
 
 
 def read_counters(links):
-    """Per-interface cumulative byte counters (grounded wire totals).
-
-    Deltas over a session include ALL traffic on the interface during the
-    window (e.g. the user's default-route traffic on a shared interface),
-    so they are an upper bound for session wire usage, not an isolated
-    measurement of it."""
+    """Per-interface cumulative byte counters (grounded interface-level usage).
+    
+    Deltas include ALL traffic on each interface, not just this session,
+    and may miss lower-layer overhead below the interface counters, so
+    they are not a literal total wire bound and not an isolated
+    per-session measure.
+    """
     out = {}
     for label, dev in links.items():
         try:
@@ -345,7 +346,8 @@ def run_session(args, transport, clock=time.monotonic, sleep=time.sleep,
                 "rx_bytes": e["rx_bytes"] - s["rx_bytes"],
                 "tx_bytes": e["tx_bytes"] - s["tx_bytes"],
                 "note": "all interface traffic in window, not isolated "
-                        "to session flows; upper bound for session usage",
+                        "to session flows; may miss lower-layer overhead; "
+                        "not a literal total wire bound",
             }
         else:
             wire[label] = None
@@ -354,8 +356,10 @@ def run_session(args, transport, clock=time.monotonic, sleep=time.sleep,
         "flows_attempted": attempted,
         "ledger_bytes": ledger,
         "ledger_note": "HTTP payload bytes received by session flows; "
-                       "wire total incl. overhead/retransmits is "
-                       "wire_bytes, not the ledger",
+                       "interface counter deltas in wire_bytes include all "
+                       "traffic on the interface and may miss lower-layer "
+                       "overhead; not a literal total wire bound; session "
+                       "payload is the byte ledger",
         "wire_bytes": wire,
         "counts": counts,
     })
