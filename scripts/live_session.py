@@ -52,7 +52,7 @@ if REPO_ROOT not in sys.path:
 FLOW_FIELDS = [
     "ts_epoch_ms", "flow_idx", "strategy", "link_label", "link_dev",
     "requested_bytes", "status", "bytes_received", "duration_s",
-    "goodput_mbps", "http_code", "error", "ledger_bytes",
+    "goodput_mbps", "http_code", "error", "ledger_bytes", "propensity",
 ]
 
 DEFAULT_URL = "https://speed.cloudflare.com/__down?bytes={bytes}"
@@ -67,24 +67,35 @@ class FlowResult:
     error: str = ""
 
 
+def build_curl_cmd(url: str, dev: str, nbytes: int, timeout_s: int) -> list:
+    """Byte-exact at RECEIVE, not only by schedule: an HTTP Range request
+    caps the response body at nbytes (206), and --max-filesize aborts any
+    larger 200 response (curl rc 63) if a server ignores ranges."""
+    return [
+        "curl", "-4", "-sS", "--interface", dev,
+        "--max-time", str(timeout_s),
+        "--range", f"0-{nbytes - 1}",
+        "--max-filesize", str(nbytes),
+        "-o", os.devnull,
+        "-w", "%{size_download} %{time_total} %{response_code}",
+        url,
+    ]
+
+
 class CurlTransport:
     """Real transport: one byte-exact download bound to one interface."""
 
-    def __init__(self, url_template: str = DEFAULT_URL, timeout_s: int = 60):
+    def __init__(self, url_template: str = DEFAULT_URL, timeout_s: int = 60,
+                 popen=subprocess.Popen):
         self.url_template = url_template
         self.timeout_s = timeout_s
+        self.popen = popen
 
     def run(self, dev: str, nbytes: int) -> FlowResult:
         url = self.url_template.format(bytes=nbytes)
-        cmd = [
-            "curl", "-4", "-sS", "--interface", dev,
-            "--max-time", str(self.timeout_s),
-            "-o", os.devnull,
-            "-w", "%{size_download} %{time_total} %{response_code}",
-            url,
-        ]
+        cmd = build_curl_cmd(url, dev, nbytes, self.timeout_s)
         started = time.monotonic()
-        proc = subprocess.Popen(
+        proc = self.popen(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, start_new_session=True,
         )
@@ -107,7 +118,7 @@ class CurlTransport:
             return FlowResult("failed", size, duration, http_code=code,
                               error=f"curl_rc_{proc.returncode}"
                                     + (f": {detail[-1][:120]}" if detail else ""))
-        if code != "200":
+        if code not in ("200", "206"):
             return FlowResult("failed", size, duration, http_code=code,
                               error=f"http_{code}")
         if size != nbytes:
@@ -116,13 +127,26 @@ class CurlTransport:
         return FlowResult("ok", size, duration, http_code=code)
 
 
-def build_schedule(strategies, flows_per_strategy, seed):
-    """Deterministic interleaved plan; each strategy appears equally often."""
+def build_schedule(strategies, flows_per_strategy, seed, mode="interleaved"):
+    """Flow-to-strategy plan.
+
+    interleaved: deterministic rotation, each strategy equally often. Its
+    conditional assignment probability is degenerate (1.0 at each
+    position), so it does NOT establish support/propensities for offline
+    learning; it is for descriptive baseline comparison only.
+    random: seeded uniform draw per flow; the propensity (1/len) is logged
+    per row. Counts per strategy are not guaranteed equal.
+    """
     total = flows_per_strategy * len(strategies)
+    if mode == "random":
+        import random
+
+        rng = random.Random(seed)
+        return [rng.choice(strategies) for _ in range(total)]
     return [strategies[(seed + i) % len(strategies)] for i in range(total)]
 
 
-def lowest_rtt_label(telemetry_path, links, window_s, now_ms):
+def lowest_rtt_label(telemetry_paths, links, window_s, now_ms):
     """Mean ping RTT per link over the trailing window; lowest wins.
 
     Telemetry is a collect_traces.py CSV (ts_epoch_ms,label,kind,...,rtt_ms).
@@ -131,21 +155,26 @@ def lowest_rtt_label(telemetry_path, links, window_s, now_ms):
     sums = {label: 0.0 for label in links}
     counts = {label: 0 for label in links}
     cutoff = now_ms - int(window_s * 1000)
-    with open(telemetry_path, newline="") as f:
-        for row in csv.DictReader(f):
-            if row.get("kind") != "ping":
-                continue
-            label = row.get("label")
-            if label not in links:
-                continue
-            try:
-                ts = int(row["ts_epoch_ms"])
-                rtt = float(row["rtt_ms"])
-            except (KeyError, TypeError, ValueError):
-                continue
-            if ts >= cutoff:
-                sums[label] += rtt
-                counts[label] += 1
+    for telemetry_path in str(telemetry_paths).split(","):
+        try:
+            f = open(telemetry_path.strip(), newline="")
+        except OSError:
+            continue
+        with f:
+            for row in csv.DictReader(f):
+                if row.get("kind") != "ping":
+                    continue
+                label = row.get("label")
+                if label not in links:
+                    continue
+                try:
+                    ts = int(row["ts_epoch_ms"])
+                    rtt = float(row["rtt_ms"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if ts >= cutoff:
+                    sums[label] += rtt
+                    counts[label] += 1
     best, best_mean = None, None
     for label in links:
         if counts[label] == 0:
@@ -191,17 +220,29 @@ def run_session(args, transport, clock=time.monotonic, sleep=time.sleep,
         links[label.strip()] = dev.strip()
     link_order = list(links.keys())
 
-    schedule = build_schedule(args.strategies, args.flows_per_strategy, args.seed)
+    schedule = build_schedule(args.strategies, args.flows_per_strategy,
+                              args.seed, mode=args.assignment)
     structural_bytes = len(schedule) * args.bytes_per_flow
     cap_bytes = (int(args.max_total_mb * 1e6) if args.max_total_mb
                  else structural_bytes)
     cap_bytes = min(cap_bytes, structural_bytes)
 
     flows_path = args.out + ".flows.csv"
+    propensity = (round(1.0 / len(args.strategies), 6)
+                  if args.assignment == "random" else None)
     session = {
         "seed": args.seed,
         "strategies": args.strategies,
         "schedule": schedule,
+        "assignment": {
+            "mode": args.assignment,
+            "propensity_per_flow": propensity,
+            "note": ("uniform seeded randomization; per-row propensity "
+                     "logged" if args.assignment == "random" else
+                     "deterministic rotation; conditional assignment "
+                     "probability degenerate, offline-learning support "
+                     "not established"),
+        },
         "links": links,
         "bytes_per_flow": args.bytes_per_flow,
         "planned_flows": len(schedule),
@@ -256,13 +297,14 @@ def run_session(args, transport, clock=time.monotonic, sleep=time.sleep,
                 row = _row(i, strategy, "", "", args.bytes_per_flow,
                            FlowResult("failed", 0, 0.0,
                                       error="strategy_unavailable"),
-                           ledger, now_ms())
+                           ledger, now_ms(), propensity)
                 consec_fail += 1
             else:
                 result = transport.run(links[label], args.bytes_per_flow)
                 ledger += result.bytes_received
                 row = _row(i, strategy, label, links[label],
-                           args.bytes_per_flow, result, ledger, now_ms())
+                           args.bytes_per_flow, result, ledger, now_ms(),
+                           propensity)
                 consec_fail = 0 if result.status == "ok" else consec_fail + 1
             writer.writerow(row)
             f.flush()
@@ -285,7 +327,8 @@ def run_session(args, transport, clock=time.monotonic, sleep=time.sleep,
     return session
 
 
-def _row(i, strategy, label, dev, nbytes, res: FlowResult, ledger, ts_ms):
+def _row(i, strategy, label, dev, nbytes, res: FlowResult, ledger, ts_ms,
+         propensity=None):
     goodput = (res.bytes_received * 8.0 / 1e6 / res.duration_s
                if res.duration_s > 0 and res.bytes_received > 0 else 0.0)
     return {
@@ -302,6 +345,7 @@ def _row(i, strategy, label, dev, nbytes, res: FlowResult, ledger, ts_ms):
         "http_code": res.http_code,
         "error": res.error,
         "ledger_bytes": ledger,
+        "propensity": ("" if propensity is None else propensity),
     }
 
 
@@ -323,9 +367,15 @@ def main():
     ap.add_argument("--bytes-per-flow", type=int, default=10_000_000)
     ap.add_argument("--url-template", default=DEFAULT_URL)
     ap.add_argument("--telemetry-csv", default=None,
-                    help="collect_traces.py ping CSV for lowest-rtt")
+                    help="comma-separated collect_traces.py ping CSVs "
+                    "for lowest-rtt")
     ap.add_argument("--telemetry-window-s", type=float, default=30.0)
     ap.add_argument("--seed", type=int, default=20261120)
+    ap.add_argument("--assignment", choices=["interleaved", "random"],
+                    default="interleaved",
+                    help="interleaved: deterministic balanced rotation "
+                    "(descriptive comparison only); random: seeded uniform "
+                    "draw with per-row propensities logged")
     ap.add_argument("--inter-flow-gap-s", type=float, default=30.0)
     ap.add_argument("--flow-timeout-s", type=int, default=60)
     ap.add_argument("--max-runtime-s", type=int, default=2400)

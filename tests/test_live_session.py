@@ -64,6 +64,7 @@ def make_args(tmp_path, **over):
         max_total_mb=None,
         max_flow_failures=3,
         dry_run=False,
+        assignment="interleaved",
     )
     base.update(over)
     return SimpleNamespace(**base)
@@ -211,3 +212,75 @@ def test_dry_run_writes_plan_without_traffic(tmp_path):
     plan = json.loads(open(args.out + ".session.json").read())
     assert len(plan["schedule"]) == 4
     assert plan["structural_bytes"] == 4000
+
+
+def test_curl_cmd_enforces_receive_bounds():
+    cmd = ls.build_curl_cmd("http://x/?bytes=1000", "fake0", 1000, 60)
+    assert "--range" in cmd and "0-999" in cmd
+    assert "--max-filesize" in cmd and "1000" in cmd
+    assert "--interface" in cmd and "fake0" in cmd
+
+
+class _FakeProc:
+    def __init__(self, out, err="", rc=0):
+        self._out, self._err, self.returncode, self.pid = out, err, rc, 1
+
+    def communicate(self, timeout=None):
+        return self._out, self._err
+
+    def wait(self):
+        return self.returncode
+
+
+def test_curl_transport_accepts_206_partial_content():
+    def popen(cmd, **kw):
+        return _FakeProc("1000 0.5 206")
+    t = ls.CurlTransport("http://x/?bytes={bytes}", 60, popen=popen)
+    res = t.run("fake0", 1000)
+    assert res.status == "ok" and res.bytes_received == 1000
+
+
+def test_curl_transport_flags_size_mismatch():
+    def popen(cmd, **kw):
+        return _FakeProc("400 0.5 206")
+    t = ls.CurlTransport("http://x/?bytes={bytes}", 60, popen=popen)
+    res = t.run("fake0", 1000)
+    assert res.status == "partial" and res.bytes_received == 400
+
+
+def test_random_assignment_logs_propensity(tmp_path):
+    args = make_args(tmp_path, assignment="random", seed=42)
+    args2 = make_args(tmp_path / "b", assignment="random", seed=42)
+    t = FakeTransport([ok()] * 4)
+    sess = run(args, t)
+    rows = read_flows(args.out)
+    assert sess["assignment"]["mode"] == "random"
+    assert sess["assignment"]["propensity_per_flow"] == 0.5
+    assert all(r["propensity"] == "0.5" for r in rows)
+    assert sess["schedule"] == ls.build_schedule(
+        args2.strategies, args2.flows_per_strategy, 42, mode="random")
+
+
+def test_interleaved_assignment_marks_support_not_established(tmp_path):
+    args = make_args(tmp_path)
+    sess = run(args, FakeTransport([ok()] * 4))
+    assert sess["assignment"]["mode"] == "interleaved"
+    assert sess["assignment"]["propensity_per_flow"] is None
+    assert "not established" in sess["assignment"]["note"]
+    rows = read_flows(args.out)
+    assert all(r["propensity"] == "" for r in rows)
+
+
+def test_lowest_rtt_reads_multiple_telemetry_files(tmp_path):
+    t1 = tmp_path / "a.csv"
+    t2 = tmp_path / "b.csv"
+    t1.write_text(
+        "ts_epoch_ms,label,kind,seq,rtt_ms,bps\n"
+        "1000,bb,ping,1,50.0,\n"
+    )
+    t2.write_text(
+        "ts_epoch_ms,label,kind,seq,rtt_ms,bps\n"
+        "1000,five_g,ping,1,20.0,\n"
+    )
+    got = ls.lowest_rtt_label(f"{t1},{t2}", ["bb", "five_g"], 60.0, 3000)
+    assert got == "five_g"
