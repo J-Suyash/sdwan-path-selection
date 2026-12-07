@@ -17,10 +17,12 @@ policies disagree: the demo slide source.
 """
 import argparse, csv, glob, os, statistics, sys
 
-SLA = {"rtt": 150.0, "loss": 1.0, "jitter": 30.0}   # typical voice SLA class
+SLA = {"rtt": 150.0, "loss": 0.01, "jitter": 30.0}   # voice class (Cisco QoS): one-way ms, loss fraction, ms
 W = {"rtt": 0.5, "loss": 0.35, "cost": 0.1}
 METERED = {"airtel-mobile", "jio-mobile"}
 CLIP = 3.0
+LOSS_WIN_S = 30   # per-second loss is 0/1; SLA loss is a rate, so use a trailing 30 s window
+OW = 0.5   # SLA delay is one-way; trace RTT is halved (symmetric-path assumption, as in env/config.py)
 
 
 def load(path):
@@ -28,14 +30,21 @@ def load(path):
     links = sorted({k.split("__")[0] for k in rows[0] if "__rtt_ms" in k})
     frames = []
     last = {}
+    from collections import deque
+    win = {l: deque(maxlen=LOSS_WIN_S) for l in links}
     for r in rows:
         f = {"ts": int(r["ts_epoch_s"])}
         for l in links:
             rtt = r.get(f"{l}__rtt_ms", "")
             loss = r.get(f"{l}__loss", "")
             jit = r.get(f"{l}__jitter_ms", "")
-            if rtt != "":
-                last[l] = (float(rtt), float(loss or 0), float(jit or 0))
+            if loss != "":
+                win[l].append(float(loss))
+            prev = last.get(l)
+            if rtt != "" or (loss != "" and prev):
+                r_ms = float(rtt) if rtt != "" else prev[0]
+                j_ms = float(jit) if jit != "" else (prev[2] if prev else 0.0)
+                last[l] = (r_ms, sum(win[l]) / max(len(win[l]), 1), j_ms)
             if l in last:
                 f[l] = last[l]
         frames.append(f)
@@ -47,14 +56,14 @@ def load(path):
 
 def score(m, link):
     rtt, loss, _ = m
-    s = 1.0 - W["rtt"] * min(rtt / SLA["rtt"], CLIP) - W["loss"] * min(loss / SLA["loss"], CLIP)
+    s = 1.0 - W["rtt"] * min(rtt * OW / SLA["rtt"], CLIP) - W["loss"] * min(loss / SLA["loss"], CLIP)
     if link in METERED:
         s -= W["cost"]
     return s
 
 
 def in_sla(m):
-    return m[0] <= SLA["rtt"] and m[1] <= SLA["loss"] and m[2] <= SLA["jitter"]
+    return m[0] * OW <= SLA["rtt"] and m[1] <= SLA["loss"] and m[2] <= SLA["jitter"]
 
 
 def run_policy(name, links, frames, holddown=10, margin=0.2):

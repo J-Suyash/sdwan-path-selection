@@ -16,8 +16,8 @@ One paragraph: problem (static rule-based SD-WAN path selection reacts poorly to
 - Contributions: (1) capture methodology + tooling for paired multi-link measurement (laptop + rooted Android, open scripts); (2) paired Jio-FTTH/Jio-5G dataset with RTT/loss/jitter/throughput/protocol-timings/traceroute/5G signal metrics; (3) offline-RL path selector (BC/CQL baseline) evaluated on held-out real sessions against rule baselines; (4) live validation on real traffic.
 
 ## 2. Related Work [partial]
-- Bista 2026: safe RL for SD-WAN (TQC + control barrier functions, ns-3). Contrast: simulation-only; we measure real links.
-- Botta 2024: cooperative multi-agent overlay path selection (Mininet). Contrast: emulation, not field data.
+- Bista 2026: safe RL for SD-WAN (TQC + control barrier functions, NS-3). See sections/02_related_work.md.
+- Botta 2023/2024: RL overlay selection at SD-WAN edges (verified titles; evaluation setup not yet read, see sections/02_related_work.md).
 - Lumos5G (UMN): commercial 5G throughput measurement; single link, no paired alternative path. Used for pretraining.
 - UCC 5G dataset (MMSys 2020): production-network 5G throughput + channel metrics; single link.
 - IMDEA 5G bus dataset: rare public 5G WITH latency, under mobility; single link.
@@ -39,10 +39,10 @@ One paragraph: problem (static rule-based SD-WAN path selection reacts poorly to
 - Public pretraining corpora: Lumos5G (loader in repo), UCC 5G, IMDEA 5G (latency), Puffer (optional). Schema mapping table TBD.
 - Table 1 (placeholder): sessions x hours x rows per link, dirty-window rate.
 
-## 5. Method [placeholder - REWARD DESIGN IS AN OPEN DECISION FOR THE AUTHOR]
+## 5. Method [partial - reward weights are an author decision, not tuned; see paper/sections/03_system_design.md]
 - Problem formulation: discrete action = path choice per app class; state = per-link sliding-window features (RTT/jitter/loss/throughput + signal); action cost = switch penalty.
 - Offline RL: Discrete BC and Discrete CQL baselines (d3rlpy), WIS evaluation; behavior policy = rule controller logs.
-- Reward: **open** - current code is cost-only (defect). Candidate: weighted SLA-violation penalty per app class + switch cost. Author decision required before training.
+- Reward: weighted_ux default approved by the author 2026-12-07 (RTT 0.5, loss 0.35, cost 0.1, throughput 0.05; docs/reward_design.md). Weights are to be swept; not tuned.
 - Safety: hard switch-rate limiter + fallback-to-rule override (design from Bista's safety layer, simplified).
 
 ## 6. Evaluation protocol [partial]
@@ -60,7 +60,7 @@ Single city/operator pair; stationary only; phone-side clock vs laptop clock ske
 ## 9. Future work [drafted]
 BSNL FTTH third link (collector already N-link, config-only); Airtel mobile as third measured link with light data policy; mobility captures (vehicle); LEO/satellite extension (code preserved).
 
-## References [stub]
+## References [see paper/references.md: verified entries only; sections 2-4 drafted in paper/sections/]
 Bista 2026; Botta 2024; Lumos5G; UCC 5G (MMSys'20); IMDEA 5G; Puffer; CQL (Kumar 2020); BCQ (Fujimoto 2019); WIS (Precup 2000).
 
 ---
