@@ -70,6 +70,10 @@ class PhoneCollector:
             ok = rc == 0 and m
             self.row("ping", seq=seq, rtt=f"{float(m.group(1)):.2f}" if ok else "",
                      status="ok" if ok else "loss")
+            if seq % 60 == 0:
+                print(f"[sdwan] {now_ist()} probes={seq} "
+                      f"last_rtt={float(m.group(1)):.1f}ms" if ok else
+                      f"[sdwan] {now_ist()} probes={seq} last=LOSS", flush=True)
             time.sleep(max(0.05, self.args.ping_interval - (time.monotonic()-t0)))
 
     W = ("%{size_download} %{time_total} %{response_code} %{time_namelookup} "
@@ -196,6 +200,9 @@ class PhoneCollector:
     def run(self):
         self.write_meta()
         self.row("event", status="info", note=f"session start; role={self.role}")
+        print(f"[sdwan] capturing {self.role} -> {self.outdir}")
+        print(f"[sdwan] session {self.session_id}; ping 1/s, transfers every "
+              f"{self.args.dl_interval}s, signal every 60s. Ctrl+C to stop.")
         threads = [threading.Thread(target=self.probe_loop, daemon=True),
                    threading.Thread(target=self.transfer_loop, daemon=True),
                    threading.Thread(target=self.signal_loop, daemon=True)]
