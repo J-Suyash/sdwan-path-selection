@@ -60,12 +60,22 @@ def main():
     ap.add_argument("--dl-mb", type=int, default=5)
     ap.add_argument("--dl-every-s", type=int, default=600)
     ap.add_argument("--now", action="store_true", help="ignore window, run until Ctrl+C")
+    ap.add_argument("--setup", action="store_true", help="ask the one-time questions and exit")
+    ap.add_argument("--exit-at-end", action="store_true", help="exit when the window ends (used by the scheduled task)")
     a = ap.parse_args()
+    import socket
+    lock = socket.socket()
+    try:
+        lock.bind(("127.0.0.1", 47631))   # single instance guard
+    except OSError:
+        print("Already running."); return
     os.makedirs(OUT, exist_ok=True)
     cfg_path = os.path.join(OUT, "contributor.json")
     if os.path.exists(cfg_path):
         c = json.load(open(cfg_path))
     else:
+        if not sys.stdin or not sys.stdin.isatty():
+            return
         print("One-time setup (stored only in ~/sdwan_capture/contributor.json):")
         c = {"contributor": ask("Your first name"),
              "isp": ask("ISP name (e.g. Excitel)"),
@@ -76,6 +86,10 @@ def main():
         if c["consent"].lower() != "yes":
             print("No consent, exiting."); return
         json.dump(c, open(cfg_path, "w"), indent=1)
+    if a.setup:
+        print("Setup saved."); return
+    if not os.path.exists(cfg_path):
+        print("Run setup first: python friend_collector.py --setup"); return
     isp_seen = ""
     try:
         j = json.load(urllib.request.urlopen("https://ipinfo.io/json", timeout=8))
@@ -91,6 +105,8 @@ def main():
                 if session:
                     session[0].close(); session = None
                     print("Window ended; waiting for tomorrow.")
+                if a.exit_at_end:
+                    return
                 time.sleep(30); continue
             if session is None:
                 sid = now.strftime("friend-%Y%m%d-%H%M%S")

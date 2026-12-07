@@ -15,3 +15,6 @@ Setup (one time):
 Daily: run the same command around 6pm. It stops itself at midnight and waits for tomorrow if left open.
 Don't run heavy downloads/streaming on that PC during the window if you can avoid it.
 After a few days: zip the folder "sdwan_capture" in your home directory and send it to me. Say stop anytime and I'll delete your data.
+
+## Windows one-click (recommended)
+Unzip friend_pack.zip, double-click install_windows.bat. Answer the 6 questions once. Done: it starts itself daily at 6pm (or at login between 6pm and midnight), runs hidden, stops at midnight. To remove: double-click uninstall_windows.bat. Mac/Linux: run python3 friend_collector.py each evening.
