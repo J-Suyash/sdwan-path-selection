@@ -682,6 +682,17 @@ class Collector:
 
     def link_live(self, link: Link):
         with link.lock:
+            cur_iface = link.iface
+        if not cur_iface:
+            mode = "down"
+        elif cur_iface == PHONE_IFACE:
+            mode = "phone-adb"
+        elif is_usb_path(cur_iface):
+            mode = "usb"
+        else:
+            s = iface_ssid(cur_iface)
+            mode = f"wifi:{s}" if s else "ethernet"
+        with link.lock:
             ts = time.monotonic()
             r1 = [v for t, v in link.rtts if t > ts - 60]
             l1 = [v for t, v in link.losses if t > ts - 60]
@@ -692,7 +703,7 @@ class Collector:
             return {
                 "role": link.role, "carrier": link.carrier,
                 "iface": link.iface or "down",
-                "tether_mode": link.tether_mode(),
+                "tether_mode": mode,
                 "light_policy": link.role in self.light_roles,
                 "rtt_last": round(link.rtts[-1][1], 1) if link.rtts else None,
                 "rtt_avg_1m": round(statistics.fmean(r1), 1) if r1 else None,
