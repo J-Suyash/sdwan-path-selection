@@ -44,6 +44,7 @@ def main() -> None:
         "three-link set); must match the dataset's scenario",
     )
     ap.add_argument("--out", default="analysis/offline_results.csv")
+    ap.add_argument("--data-root", default="data/datasets")
     args = ap.parse_args()
 
     cfg = (
@@ -51,7 +52,7 @@ def main() -> None:
         if args.underlays
         else SDWanConfig()
     )
-    dataset = build_mdp_dataset(args.dataset)
+    dataset = build_mdp_dataset(args.dataset, args.data_root)
     print(f"dataset {args.dataset}: {dataset.transition_count} transitions")
 
     t0 = time.perf_counter()

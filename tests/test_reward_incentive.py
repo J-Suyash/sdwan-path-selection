@@ -36,6 +36,7 @@ def _defect_config(five_g_rtt_ms: float = 20.0) -> SDWanConfig:
         },
         fixed_load_mbps={"interactive": 40.0},
         allow_synthetic_traces=False,
+        reward_mode="cost_only",
         episode_seconds=60,
     )
 

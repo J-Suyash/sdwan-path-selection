@@ -48,6 +48,22 @@ class SDWanConfig:
         }
     )
 
+    # Reward design (decision recorded in docs/reward_design.md, 2026-12-07,
+    # approved by Suyash): user-experience-first, cost-aware. Weighted mix of
+    # per-class SLA-normalized delay and loss, a small cost term so metered
+    # links are used only when clearly better, and a minor delivery-ratio
+    # tiebreaker. "cost_only" preserves the legacy behavior for reproduction.
+    reward_mode: str = "weighted_ux"  # "weighted_ux" | "cost_only"
+    reward_weights: dict[str, float] = field(
+        default_factory=lambda: {
+            "rtt": 0.5, "loss": 0.35, "cost": 0.1, "throughput": 0.05
+        }
+    )
+    # Scale applied to the per-step USD cost inside the weighted reward
+    # (costs are tiny fractions of a cent per step; this brings the term
+    # into the same numeric range as the SLA ratios).
+    reward_cost_scale: float = 1e3
+
     # Violation budgets per class (fraction of seconds allowed) and
     # switch budget (switches per minute per class)
     epsilon: dict[str, float] = field(

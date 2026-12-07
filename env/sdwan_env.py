@@ -166,8 +166,43 @@ class SDWanEnv(gymnasium.Env):
         terminated = self.t >= self.cfg.episode_steps
         if terminated:
             self.workload.finalize(self.t * self.cfg.decision_interval_s)
-        reward = -cost * 1e6
+        if self.cfg.reward_mode == "weighted_ux":
+            reward = self._reward_weighted(per_class, cost)
+        else:
+            reward = -cost * 1e6
         return self._observe(), reward, terminated, False, self._info(per_class)
+
+    def _reward_weighted(self, per_class: dict, cost: float) -> float:
+        """User-experience-first, cost-aware reward (docs/reward_design.md).
+
+        Per step: negative weighted SLA-normalized delay and loss (averaged
+        over classes that have finite SLA thresholds), a small scaled cost
+        term, and a minor delivery-ratio bonus as a throughput tiebreaker.
+        Ratios are clipped so a single catastrophic step cannot dominate
+        learning, and weights are configurable for sweeps at training time.
+        """
+        w = self.cfg.reward_weights
+        delay_ratios, loss_ratios, delivery = [], [], []
+        for c in self.cfg.classes:
+            thr_d, thr_j, thr_l = self.cfg.sla[c]
+            qos = per_class[c]
+            if thr_d != float("inf") and qos["delay"] != float("inf"):
+                delay_ratios.append(min(qos["delay"] / thr_d, 3.0))
+            elif thr_d != float("inf"):
+                delay_ratios.append(3.0)  # link down: worst clipped ratio
+            if thr_l < 1.0:
+                loss_ratios.append(min(qos["loss"] / thr_l, 3.0))
+            offered = max(qos["offered_mbps"], 0.0)
+            if offered > 0:
+                delivery.append(min(qos["delivered_mbps"] / offered, 1.0))
+        mean_delay = sum(delay_ratios) / len(delay_ratios) if delay_ratios else 0.0
+        mean_loss = sum(loss_ratios) / len(loss_ratios) if loss_ratios else 0.0
+        mean_delivery = sum(delivery) / len(delivery) if delivery else 0.0
+        return (
+            -(w["rtt"] * mean_delay + w["loss"] * mean_loss)
+            - w["cost"] * cost * self.cfg.reward_cost_scale
+            + w["throughput"] * mean_delivery
+        )
 
     def _decode(self, action: int) -> dict[str, str]:
         result = {}
