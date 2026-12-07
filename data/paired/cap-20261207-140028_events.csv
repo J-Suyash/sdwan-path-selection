@@ -1,0 +1,22 @@
+ts_epoch_ms,ts_ist,link,path_iface,kind,seq,rtt_ms,status,mbps,bytes,dns_ms,conn_ms,tls_ms,ttfb_ms,note
+1796632229336,2026-12-07T14:00:29+05:30,jio-ftth,wlan0,event,,,path,,,,,,,iface=wlan0 reason=session start
+1796632229345,2026-12-07T14:00:29+05:30,,,event,,,info,,,,,,,session start; links: jio-ftth on wlan0
+1796632229347,2026-12-07T14:00:29+05:30,,,event,,,info,,,,,,,live stats on http://0.0.0.0:8899
+1796632229579,2026-12-07T14:00:29+05:30,jio-ftth,wlan0,traceroute,,,ok,,12,,,,,hops=12 path=192.168.29.1>10.17.176.1>172.16.12.78>172.28.17.138>172.17.88.68>192.168.232.98>192.168.30.184>*>*>*>162.158.226.87>1.1.1.1
+1796632229613,2026-12-07T14:00:29+05:30,jio-ftth,wlan0,download,1,,ok,60.11,2000000,20.8,41.9,66.1,122.9,http=200
+1796632229794,2026-12-07T14:00:29+05:30,jio-ftth,wlan0,upload,1,,ok,22.10,500000,1.0,21.3,44.8,174.6,http=200
+1796632230085,2026-12-07T14:00:30+05:30,jio-mobile,adb-phone,event,,,path,,,,,,,iface=adb-phone reason=phone via adb (USB tether unavailable)
+1796632230086,2026-12-07T14:00:30+05:30,,,event,,,info,,,,,,,phone link active: jio-mobile over adb (motorola edge 40)
+1796632230608,2026-12-07T14:00:30+05:30,jio-mobile,adb-phone,download,1,,ok,30.63,2000000,26.0,65.8,122.7,202.5,http=200
+1796632249226,2026-12-07T14:00:49+05:30,jio-mobile,adb-phone,upload,1,,failed,0.00,0,,,,,http=
+1796632269233,2026-12-07T14:01:09+05:30,jio-mobile,adb-phone,download,2,,failed,0.00,0,,,,,http=
+1796632269243,2026-12-07T14:01:09+05:30,jio-mobile,adb-phone,upload,2,,failed,0.00,0,,,,,http=
+1796632289249,2026-12-07T14:01:29+05:30,jio-mobile,adb-phone,download,3,,failed,0.00,0,,,,,http=
+1796632289259,2026-12-07T14:01:29+05:30,jio-mobile,adb-phone,upload,3,,failed,0.00,0,,,,,http=
+1796632309268,2026-12-07T14:01:49+05:30,jio-mobile,adb-phone,download,4,,failed,0.00,0,,,,,http=
+1796632309279,2026-12-07T14:01:49+05:30,jio-mobile,adb-phone,upload,4,,failed,0.00,0,,,,,http=
+1796632329781,2026-12-07T14:02:09+05:30,jio-mobile,adb-phone,download,5,,ok,31.89,2000000,18.3,53.5,95.7,239.2,http=200
+1796632349319,2026-12-07T14:02:29+05:30,jio-mobile,adb-phone,upload,5,,failed,0.00,0,,,,,http=
+1796632369325,2026-12-07T14:02:49+05:30,jio-mobile,adb-phone,download,6,,failed,0.00,0,,,,,http=
+1796632369334,2026-12-07T14:02:49+05:30,jio-mobile,adb-phone,upload,6,,failed,0.00,0,,,,,http=
+1796632379115,2026-12-07T14:02:59+05:30,,,event,,,info,,,,,,,wall-clock deadline reached

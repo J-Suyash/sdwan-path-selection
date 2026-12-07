@@ -1,0 +1,7 @@
+ts_epoch_ms,ts_ist,link,path_iface,kind,seq,rtt_ms,status,mbps,bytes,dns_ms,conn_ms,tls_ms,ttfb_ms,note
+1796632093262,2026-12-07T13:58:13+05:30,jio-ftth,wlan0,event,,,path,,,,,,,iface=wlan0 reason=session start
+1796632093273,2026-12-07T13:58:13+05:30,,,event,,,info,,,,,,,session start; links: jio-ftth on wlan0
+1796632093280,2026-12-07T13:58:13+05:30,,,event,,,info,,,,,,,live stats on http://0.0.0.0:8899
+1796632093532,2026-12-07T13:58:13+05:30,jio-ftth,wlan0,traceroute,,,ok,,12,,,,,hops=12 path=192.168.29.1>10.17.176.1>172.16.12.78>172.28.17.138>172.17.88.68>192.168.232.99>192.168.30.184>*>*>*>162.158.226.87>1.1.1.1
+1796632093552,2026-12-07T13:58:13+05:30,jio-ftth,wlan0,download,1,,ok,59.04,2000000,21.6,42.8,70.5,128.4,http=200
+1796632093806,2026-12-07T13:58:13+05:30,jio-ftth,wlan0,upload,1,,ok,15.74,500000,1.3,21.7,47.8,247.9,http=200

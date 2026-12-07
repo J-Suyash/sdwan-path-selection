@@ -1,0 +1,78 @@
+{
+ "session_id": "cap-20261207-141131",
+ "links": [
+  "jio-ftth"
+ ],
+ "seconds_covered": 636,
+ "span_min": 10.7,
+ "ping_rows": 638,
+ "loss_rows": 2,
+ "event_rows": 10,
+ "source": {
+  "session_id": "cap-20261207-141131",
+  "started_ist": "2026-12-07T14:11:32+05:30",
+  "hostname": "MaverickBook",
+  "location_arg": "home",
+  "interfaces_seen": {
+   "wlan0": {
+    "ipv4": "192.168.29.62",
+    "carrier": "jio",
+    "kind": "ftth",
+    "role": "jio-ftth",
+    "ssid": "JAINAM_5G",
+    "public_ip": "49.47.8.88",
+    "org": "AS55836 Reliance Jio Infocomm Limited",
+    "city": "Raipur"
+   }
+  },
+  "roles": {
+   "jio-ftth": {
+    "carrier": "jio",
+    "iface": "wlan0",
+    "light_policy": false
+   }
+  },
+  "config": {
+   "target_ping": "1.1.1.1",
+   "download_url": "https://speed.cloudflare.com/__down?bytes={bytes}",
+   "upload_url": "https://speed.cloudflare.com/__up",
+   "ping_interval": 1.0,
+   "dl_interval": 300,
+   "dl_bytes": 25000000,
+   "ul_bytes": 5000000,
+   "dl_bytes_light": 500000,
+   "ul_bytes_light": 200000,
+   "light_roles": "airtel-mobile",
+   "hotspot_ssids": "not iPhone",
+   "traceroute_interval_s": 900,
+   "dl_timeout": 120,
+   "max_runtime_s": 43200,
+   "max_total_mb": 120000,
+   "dirty_threshold_bytes": 1000000,
+   "http_port": 8899,
+   "outdir": "/home/sxtr/Projects/Major Project/data/captures",
+   "phone": false,
+   "location": "home",
+   "notes": "overnight unattended"
+  },
+  "tools": {
+   "ping": "ping from iputils 20250605",
+   "curl": "curl 8.23.0 (x86_64-pc-linux-gnu) libcurl/8.23.0 OpenSSL/4.1.1 zlib/1.3.1.zlib-ng brotli/1.2.1 zstd/1.6.0 libidn2/2.3.8 libpsl/0.21.5 libssh2/1.11.1 nghttp2/1.71.0 ngtcp2/1.26.0 nghttp3/1.19.0 mit-krb5/1.22.2",
+   "traceroute": "traceroute",
+   "python": "3.14.10",
+   "collector": "overnight_collector.py"
+  },
+  "notes": "overnight unattended",
+  "mobility": "stationary",
+  "phone": {},
+  "methodology": {
+   "isolation": "only capture ifaces carry test traffic; /proc/net/dev guard flags background traffic",
+   "endpoints": "ping target 1.1.1.1; downloads https://speed.cloudflare.com/__down?bytes={bytes}; uploads https://speed.cloudflare.com/__up",
+   "usb_preferred": true,
+   "light_roles": [
+    "airtel-mobile"
+   ],
+   "stats": "summary with variance and 95% CI written at stop"
+  }
+ }
+}

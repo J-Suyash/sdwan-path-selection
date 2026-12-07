@@ -1,0 +1,43 @@
+{
+ "session_id": "cap-20261207-140918",
+ "ended_ist": "2026-12-07T14:11:23+05:30",
+ "dirty_windows": [],
+ "links": {
+  "jio-ftth": {
+   "rtt": {
+    "n": 10,
+    "mean": 20.81,
+    "median": 20.8,
+    "p95": null,
+    "std": 0.36,
+    "ci95": 0.22
+   },
+   "jitter_mean": 0.4,
+   "loss_pct": 0.0,
+   "download_mbps": {
+    "n": 1,
+    "mean": 94.58,
+    "median": 94.58,
+    "p95": null,
+    "std": 0.0,
+    "ci95": null
+   },
+   "upload_mbps": {
+    "n": 1,
+    "mean": 90.25,
+    "median": 90.25,
+    "p95": null,
+    "std": 0.0,
+    "ci95": null
+   },
+   "total_mb": 30.0,
+   "path_events": [
+    {
+     "ts_ist": "2026-12-07T14:09:18+05:30",
+     "iface": "wlan0",
+     "reason": "session start"
+    }
+   ]
+  }
+ }
+}

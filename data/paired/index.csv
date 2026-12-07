@@ -1,0 +1,6 @@
+session_id,links,seconds_covered,span_min,ping_rows,loss_rows,event_rows
+cap-20261207-135023,jio,10,0.1,10,0,4
+cap-20261207-135812,jio-ftth,10,0.1,10,0,6
+cap-20261207-140028,"airtel-mobile,jio-ftth,jio-mobile",151,2.5,162,114,21
+cap-20261207-140918,jio-ftth,10,0.1,10,0,6
+cap-20261207-141131,jio-ftth,636,10.7,638,2,10

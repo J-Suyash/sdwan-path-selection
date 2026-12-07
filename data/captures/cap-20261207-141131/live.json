@@ -1,0 +1,71 @@
+{
+ "session_id": "cap-20261207-141131",
+ "started_ist": "2026-12-07T14:11:31+05:30",
+ "links": {
+  "jio-ftth": {
+   "role": "jio-ftth",
+   "carrier": "jio",
+   "iface": "wlan0",
+   "tether_mode": "wifi:JAINAM_5G",
+   "light_policy": false,
+   "rtt_last": 20.5,
+   "rtt_avg_1m": 21.3,
+   "rtt_p95_1m": 25.6,
+   "jitter_1m": 1.4,
+   "loss_1m_pct": 0.0,
+   "probes": 638,
+   "last_dl_mbps": 95.71,
+   "last_ul_mbps": 88.08,
+   "timings_ms": {
+    "dns": 19.7,
+    "conn": 39.9,
+    "tls": 65.4,
+    "ttfb": 127.5
+   },
+   "hops": 12,
+   "total_mb": 90.0,
+   "path_events": [
+    {
+     "ts_ist": "2026-12-07T14:11:32+05:30",
+     "iface": "wlan0",
+     "reason": "session start"
+    }
+   ]
+  }
+ },
+ "dirty": false,
+ "events": [
+  {
+   "ts_ist": "2026-12-07T14:11:32+05:30",
+   "note": "session start; links: jio-ftth on wlan0"
+  },
+  {
+   "ts_ist": "2026-12-07T14:11:32+05:30",
+   "note": "live stats on http://0.0.0.0:8899"
+  }
+ ],
+ "config": {
+  "target_ping": "1.1.1.1",
+  "download_url": "https://speed.cloudflare.com/__down?bytes={bytes}",
+  "upload_url": "https://speed.cloudflare.com/__up",
+  "ping_interval": 1.0,
+  "dl_interval": 300,
+  "dl_bytes": 25000000,
+  "ul_bytes": 5000000,
+  "dl_bytes_light": 500000,
+  "ul_bytes_light": 200000,
+  "light_roles": "airtel-mobile",
+  "hotspot_ssids": "not iPhone",
+  "traceroute_interval_s": 900,
+  "dl_timeout": 120,
+  "max_runtime_s": 43200,
+  "max_total_mb": 120000,
+  "dirty_threshold_bytes": 1000000,
+  "http_port": 8899,
+  "outdir": "/home/sxtr/Projects/Major Project/data/captures",
+  "phone": false,
+  "location": "home",
+  "notes": "overnight unattended"
+ },
+ "elapsed_min": 10.7
+}
