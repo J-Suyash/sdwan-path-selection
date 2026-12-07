@@ -2,7 +2,7 @@
 
 Hi! I'm collecting internet quality data for my final-year project (smart link selection for SD-WAN). I need a few hours of your connection's ping + speed data each evening. It sends nothing anywhere; you just zip a folder and send it to me.
 
-What it does: 1 ping per second to 1.1.1.1 and a 5 MB download every 10 minutes (about 180 MB over 6 hours). Runs only 6pm to midnight. It stores your first name, ISP, city and the labels you type, nothing else (no IP address saved).
+What it does: 1 ping per second to 1.1.1.1 and a 10 MB download and 5 MB upload test every 5 minutes (about 1.1 GB over 6 hours). Runs only 6pm to midnight. It stores your first name, ISP, city and the labels you type, nothing else (no IP address saved).
 
 Setup (one time):
 1. Install Python 3 from python.org if you don't have it (tick "Add to PATH" on Windows).
