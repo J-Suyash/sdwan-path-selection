@@ -1,0 +1,3 @@
+ts_epoch_ms,ts_ist,link,path_iface,kind,seq,rtt_ms,status,mbps,bytes,note
+1796631587264,2026-12-07T13:49:47+05:30,jio,wlan0,event,,,path,,,iface=wlan0 reason=session start
+1796631587276,2026-12-07T13:49:47+05:30,,,event,,,info,,,session start; links: jio on wlan0

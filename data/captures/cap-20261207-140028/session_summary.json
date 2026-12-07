@@ -1,0 +1,71 @@
+{
+ "session_id": "cap-20261207-140028",
+ "ended_ist": "2026-12-07T14:03:01+05:30",
+ "dirty_windows": [],
+ "links": {
+  "jio-mobile": {
+   "rtt": {
+    "n": 38,
+    "mean": 46.94,
+    "median": 36.65,
+    "p95": 69.63,
+    "std": 58.85,
+    "ci95": 18.71
+   },
+   "jitter_mean": 24.14,
+   "loss_pct": 74.834,
+   "download_mbps": {
+    "n": 2,
+    "mean": 31.26,
+    "median": 31.26,
+    "p95": null,
+    "std": 0.89,
+    "ci95": 1.23
+   },
+   "total_mb": 4.0,
+   "path_events": [
+    {
+     "ts_ist": "2026-12-07T14:00:30+05:30",
+     "iface": "adb-phone",
+     "reason": "phone via adb (USB tether unavailable)"
+    }
+   ]
+  },
+  "jio-ftth": {
+   "rtt": {
+    "n": 10,
+    "mean": 21.27,
+    "median": 21.15,
+    "p95": null,
+    "std": 0.97,
+    "ci95": 0.6
+   },
+   "jitter_mean": 1.04,
+   "loss_pct": 0.0,
+   "download_mbps": {
+    "n": 1,
+    "mean": 60.11,
+    "median": 60.11,
+    "p95": null,
+    "std": 0.0,
+    "ci95": null
+   },
+   "upload_mbps": {
+    "n": 1,
+    "mean": 22.1,
+    "median": 22.1,
+    "p95": null,
+    "std": 0.0,
+    "ci95": null
+   },
+   "total_mb": 2.5,
+   "path_events": [
+    {
+     "ts_ist": "2026-12-07T14:00:29+05:30",
+     "iface": "wlan0",
+     "reason": "session start"
+    }
+   ]
+  }
+ }
+}

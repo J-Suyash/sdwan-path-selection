@@ -1,0 +1,43 @@
+{
+ "session_id": "cap-20261207-134929",
+ "started_ist": "2026-12-07T13:49:30+05:30",
+ "hostname": "MaverickBook",
+ "location_arg": "",
+ "interfaces_seen": {
+  "wlan0": {
+   "ipv4": "10.90.96.232",
+   "carrier": "jio",
+   "public_ip": "152.59.235.46",
+   "org": "AS55836 Reliance Jio Infocomm Limited",
+   "city": "Raipur"
+  }
+ },
+ "config": {
+  "target_ping": "1.1.1.1",
+  "download_url": "https://speed.cloudflare.com/__down?bytes={bytes}",
+  "ping_interval": 1.0,
+  "dl_interval": 20,
+  "dl_bytes": 2000000,
+  "dl_timeout": 120,
+  "max_runtime_s": 70,
+  "max_total_mb": 120000,
+  "dirty_threshold_bytes": 1000000,
+  "http_port": 8787,
+  "outdir": "/home/sxtr/Projects/Major Project/data/captures",
+  "location": "",
+  "notes": "smoke test"
+ },
+ "tools": {
+  "ping": "ping from iputils 20250605\nlibcap: yes, IDN: yes, NLS: yes, error.h: yes, getrandom(): yes, __fpending(): yes",
+  "curl": "curl 8.23.0 (x86_64-pc-linux-gnu) libcurl/8.23.0 OpenSSL/4.1.1 zlib/1.3.1.zlib-ng brotli/1.2.1 zstd/1.6.0 libidn2/2.3.8 libpsl/0.21.5 libssh2/1.11.1 nghttp2/1.71.0 ngtcp2/1.26.0 nghttp3/1.19.0 mit-krb5/1.22.2",
+  "python": "3.14.10",
+  "collector": "overnight_collector.py"
+ },
+ "notes": "smoke test",
+ "methodology": {
+  "isolation": "only capture ifaces carry test traffic; /proc/net/dev guard flags background traffic and marks windows dirty",
+  "endpoints": "ping target 1.1.1.1; downloads https://speed.cloudflare.com/__down?bytes={bytes}",
+  "usb_preferred": true,
+  "stats": "summary with variance and 95% CI written at stop"
+ }
+}
